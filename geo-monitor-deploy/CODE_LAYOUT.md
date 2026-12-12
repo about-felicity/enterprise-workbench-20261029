@@ -1,6 +1,6 @@
 # 代码与文件分类
 
-正式运行入口与配置保持原路径。测试、维护工具、一次性历史修复、文档、报告和发布包已分目录。`archive/one_off`是历史现场脚本，不能当常规重启或通用恢复命令运行。
+正式运行入口与配置保持原路径。测试、维护工具、文档、报告和发布包已分目录。一次性现场修复脚本已移除，可在 Git 提交 c41de0d 中查阅。
 
 | 分类 | 文件数 |
 |---|---:|
@@ -12,7 +12,6 @@
 | docs/guides | 3 |
 | tools/deployment | 4 |
 | tools/exports | 3 |
-| archive/one_off | 2 |
 | tools/soak | 1 |
 | tests | 3 |
 
@@ -65,7 +64,6 @@
 | `inspect_receiver_config.py` | [tools/diagnostics/inspect_receiver_config.py](tools/diagnostics/inspect_receiver_config.py) |
 | `install_receipt_fix.py` | [tools/deployment/install_receipt_fix.py](tools/deployment/install_receipt_fix.py) |
 | `login_probe.py` | [login_probe.py](login_probe.py) |
-| `migrate_session.py` | [archive/one_off/migrate_session.py](archive/one_off/migrate_session.py) |
 | `native-soak-20261015.zip` | [releases/20261015/native-soak-20261015.zip](releases/20261015/native-soak-20261015.zip) |
 | `native_entry.py` | [native_entry.py](native_entry.py) |
 | `native_soak.py` | [native_soak.py](native_soak.py) |
@@ -83,7 +81,6 @@
 | `release-20261015.zip` | [releases/20261015/release-20261015.zip](releases/20261015/release-20261015.zip) |
 | `release-final-20261015.zip` | [releases/20261015/release-final-20261015.zip](releases/20261015/release-final-20261015.zip) |
 | `repair_wenxin_navigation.py` | [repair_wenxin_navigation.py](repair_wenxin_navigation.py) |
-| `resume_search.py` | [archive/one_off/resume_search.py](archive/one_off/resume_search.py) |
 | `soak1h-1792029907-manifest.json` | [reports/20261015/soak1h-1792029907-manifest.json](reports/20261015/soak1h-1792029907-manifest.json) |
 | `soak1h-1792029907-metrics.jsonl` | [reports/20261015/soak1h-1792029907-metrics.jsonl](reports/20261015/soak1h-1792029907-metrics.jsonl) |
 | `soak1h-1792029907-report.json` | [reports/20261015/soak1h-1792029907-report.json](reports/20261015/soak1h-1792029907-report.json) |

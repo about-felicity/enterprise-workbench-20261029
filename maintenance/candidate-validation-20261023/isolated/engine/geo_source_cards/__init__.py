@@ -1,1 +1,0 @@
-"""Standalone source-card collectors."""

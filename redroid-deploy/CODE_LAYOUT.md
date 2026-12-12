@@ -1,6 +1,6 @@
 # 代码与文件分类
 
-正式运行入口与配置保持原路径。测试、维护工具、一次性历史修复、文档、报告和发布包已分目录。`archive/one_off`是历史现场脚本，不能当常规重启或通用恢复命令运行。
+正式运行入口与配置保持原路径。测试、维护工具、文档、报告和发布包已分目录。一次性现场修复脚本已移除，可在 Git 提交 c41de0d 中查阅。
 
 | 分类 | 文件数 |
 |---|---:|
@@ -8,7 +8,6 @@
 | tools/diagnostics | 61 |
 | docs/operations | 5 |
 | docs/history | 7 |
-| archive/one_off | 25 |
 | tools/deployment | 10 |
 | tools/exports | 2 |
 | releases/history | 1 |
@@ -25,8 +24,6 @@
 | `account2_recovery_acceptance.py` | [tools/diagnostics/account2_recovery_acceptance.py](tools/diagnostics/account2_recovery_acceptance.py) |
 | `account2_ui.py` | [tools/diagnostics/account2_ui.py](tools/diagnostics/account2_ui.py) |
 | `active_database_accounts.py` | [active_database_accounts.py](active_database_accounts.py) |
-| `apply_account1_keva_workaround.py` | [archive/one_off/apply_account1_keva_workaround.py](archive/one_off/apply_account1_keva_workaround.py) |
-| `apply_account2_keva_workaround.py` | [archive/one_off/apply_account2_keva_workaround.py](archive/one_off/apply_account2_keva_workaround.py) |
 | `audit_messages.py` | [tools/diagnostics/audit_messages.py](tools/diagnostics/audit_messages.py) |
 | `backup_android13_volume.py` | [tools/deployment/backup_android13_volume.py](tools/deployment/backup_android13_volume.py) |
 | `backup_hpe14_release.py` | [tools/deployment/backup_hpe14_release.py](tools/deployment/backup_hpe14_release.py) |
@@ -41,7 +38,6 @@
 | `check_image_backup.py` | [tools/diagnostics/check_image_backup.py](tools/diagnostics/check_image_backup.py) |
 | `check_runtime_isolation.py` | [tools/diagnostics/check_runtime_isolation.py](tools/diagnostics/check_runtime_isolation.py) |
 | `check_two_accounts.py` | [tools/diagnostics/check_two_accounts.py](tools/diagnostics/check_two_accounts.py) |
-| `clean_server_project.py` | [archive/one_off/clean_server_project.py](archive/one_off/clean_server_project.py) |
 | `compare_active_accounts.py` | [tools/diagnostics/compare_active_accounts.py](tools/diagnostics/compare_active_accounts.py) |
 | `compare_app_libraries.py` | [tools/diagnostics/compare_app_libraries.py](tools/diagnostics/compare_app_libraries.py) |
 | `compare_network_cache.py` | [tools/diagnostics/compare_network_cache.py](tools/diagnostics/compare_network_cache.py) |
@@ -50,7 +46,6 @@
 | `compose.houdini13.yaml` | [compose.houdini13.yaml](compose.houdini13.yaml) |
 | `compose.hpe14.yaml` | [compose.hpe14.yaml](compose.hpe14.yaml) |
 | `compose.yaml` | [compose.yaml](compose.yaml) |
-| `create_account2.py` | [archive/one_off/create_account2.py](archive/one_off/create_account2.py) |
 | `deploy.sh` | [deploy.sh](deploy.sh) |
 | `deploy_bridge_stop_fix.py` | [tools/deployment/deploy_bridge_stop_fix.py](tools/deployment/deploy_bridge_stop_fix.py) |
 | `deploy_dual_pause_fix.py` | [tools/deployment/deploy_dual_pause_fix.py](tools/deployment/deploy_dual_pause_fix.py) |
@@ -62,8 +57,6 @@
 | `export_chat_store.py` | [tools/exports/export_chat_store.py](tools/exports/export_chat_store.py) |
 | `fetch_hpe.py` | [tools/deployment/fetch_hpe.py](tools/deployment/fetch_hpe.py) |
 | `fetch_image.py` | [fetch_image.py](fetch_image.py) |
-| `fix_hpe_namespace.py` | [archive/one_off/fix_hpe_namespace.py](archive/one_off/fix_hpe_namespace.py) |
-| `fix_monitor_live_status.py` | [archive/one_off/fix_monitor_live_status.py](archive/one_off/fix_monitor_live_status.py) |
 | `frida_account2.py` | [tools/diagnostics/frida_account2.py](tools/diagnostics/frida_account2.py) |
 | `frida_dual.py` | [tools/diagnostics/frida_dual.py](tools/diagnostics/frida_dual.py) |
 | `GEO_BATCH_20261013.md` | [docs/history/GEO_BATCH_20261013.md](docs/history/GEO_BATCH_20261013.md) |
@@ -102,12 +95,9 @@
 | `inspect_send_errors.py` | [tools/diagnostics/inspect_send_errors.py](tools/diagnostics/inspect_send_errors.py) |
 | `inspect_wcdb_java.js` | [inspect_wcdb_java.js](inspect_wcdb_java.js) |
 | `install_worker_runtime.py` | [tools/deployment/install_worker_runtime.py](tools/deployment/install_worker_runtime.py) |
-| `isolate_account2_conversation_fts.py` | [archive/one_off/isolate_account2_conversation_fts.py](archive/one_off/isolate_account2_conversation_fts.py) |
 | `keva_openat_workaround.S` | [keva_openat_workaround.S](keva_openat_workaround.S) |
 | `maintenance_control.py` | [maintenance_control.py](maintenance_control.py) |
 | `make_test_report.py` | [make_test_report.py](make_test_report.py) |
-| `mark_account2_blocked.py` | [archive/one_off/mark_account2_blocked.py](archive/one_off/mark_account2_blocked.py) |
-| `migrate_test_app.py` | [archive/one_off/migrate_test_app.py](archive/one_off/migrate_test_app.py) |
 | `open-doubao-account2.ps1` | [open-doubao-account2.ps1](open-doubao-account2.ps1) |
 | `open-doubao.ps1` | [open-doubao.ps1](open-doubao.ps1) |
 | `package_hpe14_results.py` | [tools/exports/package_hpe14_results.py](tools/exports/package_hpe14_results.py) |
@@ -126,11 +116,6 @@
 | `read_send_faults.py` | [tools/diagnostics/read_send_faults.py](tools/diagnostics/read_send_faults.py) |
 | `README.before-hpe14.md` | [docs/history/README.before-hpe14.md](docs/history/README.before-hpe14.md) |
 | `README.md` | [README.md](README.md) |
-| `rebuild_account2_chat_cache.py` | [archive/one_off/rebuild_account2_chat_cache.py](archive/one_off/rebuild_account2_chat_cache.py) |
-| `rebuild_account2_im_sync.py` | [archive/one_off/rebuild_account2_im_sync.py](archive/one_off/rebuild_account2_im_sync.py) |
-| `reconcile_account1_maintenance_boundary.py` | [archive/one_off/reconcile_account1_maintenance_boundary.py](archive/one_off/reconcile_account1_maintenance_boundary.py) |
-| `reconcile_dual_pause_20261014.py` | [archive/one_off/reconcile_dual_pause_20261014.py](archive/one_off/reconcile_dual_pause_20261014.py) |
-| `recover_account2_rejected_task.py` | [archive/one_off/recover_account2_rejected_task.py](archive/one_off/recover_account2_rejected_task.py) |
 | `redroid-doubao-hpe14-worker.service` | [redroid-doubao-hpe14-worker.service](redroid-doubao-hpe14-worker.service) |
 | `redroid-doubao-native-log.service` | [redroid-doubao-native-log.service](redroid-doubao-native-log.service) |
 | `redroid-doubao-soak24h.service` | [redroid-doubao-soak24h.service](redroid-doubao-soak24h.service) |
@@ -138,29 +123,18 @@
 | `redroid-doubao-worker.service` | [redroid-doubao-worker.service](redroid-doubao-worker.service) |
 | `redroid-geo-products-account2.service` | [redroid-geo-products-account2.service](redroid-geo-products-account2.service) |
 | `redroid-geo-products.service` | [redroid-geo-products.service](redroid-geo-products.service) |
-| `reload_account2_worker_after_ack.py` | [archive/one_off/reload_account2_worker_after_ack.py](archive/one_off/reload_account2_worker_after_ack.py) |
 | `remote.py` | [remote.py](remote.py) |
-| `repair_account1_conversation_fts.py` | [archive/one_off/repair_account1_conversation_fts.py](archive/one_off/repair_account1_conversation_fts.py) |
-| `repair_account2_conversation_fts.py` | [archive/one_off/repair_account2_conversation_fts.py](archive/one_off/repair_account2_conversation_fts.py) |
-| `repair_account2_keva_filenames.py` | [archive/one_off/repair_account2_keva_filenames.py](archive/one_off/repair_account2_keva_filenames.py) |
 | `requirements.txt` | [requirements.txt](requirements.txt) |
 | `research_houdini.py` | [tools/diagnostics/research_houdini.py](tools/diagnostics/research_houdini.py) |
 | `research_hpe.py` | [tools/diagnostics/research_hpe.py](tools/diagnostics/research_hpe.py) |
 | `research_patch.py` | [tools/diagnostics/research_patch.py](tools/diagnostics/research_patch.py) |
 | `research_translation.py` | [tools/diagnostics/research_translation.py](tools/diagnostics/research_translation.py) |
-| `reset_account2_network_cache.py` | [archive/one_off/reset_account2_network_cache.py](archive/one_off/reset_account2_network_cache.py) |
-| `resume_account2_late_answer.py` | [archive/one_off/resume_account2_late_answer.py](archive/one_off/resume_account2_late_answer.py) |
-| `resume_first_notification.py` | [archive/one_off/resume_first_notification.py](archive/one_off/resume_first_notification.py) |
-| `retry_account2_repaired_native.py` | [archive/one_off/retry_account2_repaired_native.py](archive/one_off/retry_account2_repaired_native.py) |
 | `runtime_preflight.py` | [runtime_preflight.py](runtime_preflight.py) |
 | `server_known_hosts` | [server_known_hosts](server_known_hosts) |
 | `soak_monitor.py` | [soak_monitor.py](soak_monitor.py) |
 | `soak_sequence.py` | [soak_sequence.py](soak_sequence.py) |
-| `start_account1_new_batch_20261014.py` | [archive/one_off/start_account1_new_batch_20261014.py](archive/one_off/start_account1_new_batch_20261014.py) |
-| `switch_soak_frequency.py` | [archive/one_off/switch_soak_frequency.py](archive/one_off/switch_soak_frequency.py) |
 | `test-android15.sh` | [test-android15.sh](test-android15.sh) |
 | `test_geo_batch_bridge.py` | [tests/test_geo_batch_bridge.py](tests/test_geo_batch_bridge.py) |
-| `test_phase_recovery_live.py` | [archive/one_off/test_phase_recovery_live.py](archive/one_off/test_phase_recovery_live.py) |
 | `test_questions.json` | [test_questions.json](test_questions.json) |
 | `test_soak_sequence.py` | [tests/test_soak_sequence.py](tests/test_soak_sequence.py) |
 | `test_unattended.py` | [tests/test_unattended.py](tests/test_unattended.py) |

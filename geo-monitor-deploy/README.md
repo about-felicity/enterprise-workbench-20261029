@@ -14,7 +14,7 @@
 
 公网面板：https://1any.top/geo_monitor/；内网面板：http://192.168.31.106:3000/。服务器主目录`/opt/monitor`，采集控制`/opt/monitor/geo-capture`，创作`/opt/monitor/geo-content`。
 
-只读检查优先复用已有SSH配置，不输出凭据。任何修复均先备份、检查发送中请求与用户暂停，不删队列、回执、账本、Android卷或登录。`archive/one_off`和历史maintenance脚本不能当作通用恢复命令重跑。
+只读检查优先复用已有SSH配置，不输出凭据。任何修复均先备份、检查发送中请求与用户暂停，不删队列、回执、账本、Android卷或登录。历史维护脚本仅供追溯，不应作为通用恢复命令重跑。
 
 ### 安卓低内存退出
 
