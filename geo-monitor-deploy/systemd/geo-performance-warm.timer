@@ -1,0 +1,11 @@
+[Unit]
+Description=Keep the current GEO assessment within the existing dashboard cache lifetime
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=2min
+AccuracySec=10s
+Unit=geo-performance-warm.service
+
+[Install]
+WantedBy=timers.target

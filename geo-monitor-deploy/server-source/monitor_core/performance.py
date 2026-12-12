@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Iterable
 
 
-PERFORMANCE_SCHEMA_VERSION = 11
+PERFORMANCE_SCHEMA_VERSION = 13
 MODEL_PERFORMANCE_START_DATES = {
     # The Baidu-card collector only became stable on this date.  Earlier
     # sparse card samples remain visible in analytics, but must not inflate
@@ -168,7 +168,13 @@ def _person_result(
     rules: Iterable[dict[str, Any]],
     rows_by_key: dict[tuple[str, str], dict[str, Any]],
     model_order: Iterable[str] = MODEL_ORDER,
-    *, round_scores: bool = True,
+    *,
+    round_scores: bool = True,
+    keyword_policy: dict[str, int] | None = None,
+    secondary_rows_by_key: dict[tuple[str, str], dict[str, Any]] | None = None,
+    baidu_overrides: dict[str, dict[str, Any]] | None = None,
+    secondary_baidu_overrides: dict[str, dict[str, Any]] | None = None,
+    positive_mention_score: int | None = None,
 ) -> dict[str, Any]:
     assigned = list(rules)
     grouped_rules: dict[str, list[dict[str, Any]]] = {}
@@ -188,8 +194,8 @@ def _person_result(
         model_groups = {
             group: [
                 rule for rule in group_rules
-                if (rule.get("targets") or {}).get(model_id) is not None
-                and float((rule.get("targets") or {}).get(model_id) or 0) > 0
+                if positive_mention_score is not None
+                or float((rule.get("targets") or {}).get(model_id) or 0) > 0
             ]
             for group, group_rules in grouped_rules.items()
         }
@@ -198,7 +204,7 @@ def _person_result(
         for group, candidates in model_groups.items():
             observed_candidates = []
             for rule in candidates:
-                target = float((rule.get("targets") or {})[model_id])
+                target = (float(rule["targets"][model_id]) if positive_mention_score is None else None)
                 row = rows_by_key.get((str(rule["question"]), str(rule["product"])))
                 actual = _actual_rate(row, model_id) if row else None
                 if actual is not None:
@@ -212,7 +218,9 @@ def _person_result(
                 observed_candidates,
                 key=lambda value: (value[0], str(value[1]["product"])),
             )
-            attainment = min(200.0, actual * 100.0 / target)
+            attainment = min(200.0, actual * 100.0 / target) if target is not None else (
+                positive_mention_score if actual > 0 else 0
+            )
             observed_items += 1
             items.append({
                 "product": rule["product"], "question": rule["question"],
@@ -233,6 +241,79 @@ def _person_result(
             "items": items,
         })
     overall = weighted_score / applied_weight if applied_weight else None
+    redistributions = []
+    if baidu_overrides:
+        # Retain the existing model-weighted calculation for regular products.
+        # Products using question-level redistribution each contribute once.
+        regular_products = set()
+        regular_weight = regular_score = 0
+        for model in breakdown:
+            regular = [item for item in model["items"] if item["product"] not in baidu_overrides]
+            if regular:
+                regular_products.update(item["product"] for item in regular)
+                regular_weight += model["weight"]
+                regular_score += model["weight"] * sum(item["attainment"] for item in regular) / len(regular)
+        adjusted = [item["score"] for item in baidu_overrides.values() if item["score"] is not None]
+        total_products = len(regular_products) + len(adjusted)
+        regular_total = regular_score * len(regular_products) / regular_weight if regular_weight else 0
+        overall = (regular_total + sum(adjusted)) / total_products if total_products else None
+        redistributions = [
+            {"product": product, **question}
+            for product, item in baidu_overrides.items() for question in item["questions"]
+        ]
+    keyword_breakdown = {}
+    if keyword_policy:
+        primary_weight = keyword_policy["primary_weight"]
+        secondary_weight = keyword_policy["secondary_weight"]
+        secondary_score = keyword_policy.get("secondary_score")
+        secondary_positive_score = keyword_policy.get("secondary_positive_score")
+        keyword_breakdown = {
+            "primary_score": overall,
+            "primary_weight": primary_weight,
+            "secondary_score": secondary_score,
+            "secondary_weight": secondary_weight,
+        }
+        if secondary_score is not None:
+            if overall is not None:
+                overall = (overall * primary_weight + secondary_score * secondary_weight) / 100
+        else:
+            secondary_rules = [
+                {**rule, "targets": rule.get("secondary_targets", {})}
+                for rule in assigned
+            ]
+            secondary = _person_result(
+                name, role, weights, secondary_rules, secondary_rows_by_key or {},
+                model_order, round_scores=round_scores, baidu_overrides=secondary_baidu_overrides,
+                positive_mention_score=secondary_positive_score,
+            )
+            keyword_breakdown.update(
+                secondary_score=secondary["score"],
+                secondary_models=secondary["models"],
+                primary_observed_items=observed_items,
+                primary_target_items=target_items,
+                secondary_observed_items=secondary["observed_items"],
+                secondary_target_items=secondary["target_items"],
+            )
+            if secondary.get("baidu_redistribution"):
+                keyword_breakdown["secondary_baidu_redistribution"] = secondary["baidu_redistribution"]
+            if secondary_positive_score is not None:
+                keyword_breakdown["secondary_positive_score"] = secondary_positive_score
+            # A group with no positive target has no weight. A group with
+            # targets but no samples cannot supply a composite score yet.
+            scored_groups = [
+                (score, weight) for score, weight, targets in (
+                    (overall, primary_weight, target_items),
+                    (secondary["score"], secondary_weight, secondary["target_items"]),
+                )
+                if targets and weight > 0
+            ]
+            overall = (
+                sum(score * weight for score, weight in scored_groups)
+                / sum(weight for _, weight in scored_groups)
+                if scored_groups and all(score is not None for score, _ in scored_groups) else None
+            )
+            observed_items += secondary["observed_items"]
+            target_items += secondary["target_items"]
     if overall is not None and round_scores:overall = round(overall, 1)
     return {
         "name": name, "role": role, "score": overall,
@@ -241,6 +322,8 @@ def _person_result(
         "assigned_products": len({str(rule["product"]) for rule in assigned}),
         "observed_items": observed_items, "target_items": target_items,
         "models": breakdown,
+        **({"baidu_redistribution": redistributions} if redistributions else {}),
+        **keyword_breakdown,
     }
 
 
@@ -300,18 +383,31 @@ def daily_employee_performance(
     article_weights = OCTOBER_WEIGHTS if october else SEPTEMBER_WEIGHTS if september else ARTICLE_WEIGHTS
     model_order = OCTOBER_MODEL_ORDER if october else SEPTEMBER_MODEL_ORDER if september else MODEL_ORDER
     product_rules = OCTOBER_RULES if october else PRODUCT_RULES
-    november = selected_date[:7] == '2026-11'
-    if november:
+    month = selected_date[:7]
+    dedicated_plan = False
+    keyword_policy = None
+    if month in ("2026-11", "2026-12"):
         from .performance_store import template
-        config = template('2026-11')
-        article_weights = {name:config.get('person_model_weights',{}).get(name,config['model_weights']) for name in config['people']}
-        model_order = tuple(config['model_weights'])
-        product_rules = tuple({'product':p['product'],'question':p['question'],'article_owner':p['owner'],'targets':p['mention_targets']} for p in config['products'])
+        config = template(month)
+        dedicated_plan = config.get("month") == month
+        if dedicated_plan:
+            keyword_policy = config.get("mention_keyword_policy")
+            article_weights = {
+                name: config.get("person_model_weights", {}).get(name, config["model_weights"])
+                for name in config["people"]
+            }
+            model_order = tuple(config["model_weights"])
+            product_rules = tuple({
+                "product": product["product"], "question": product["question"],
+                "article_owner": product["owner"], "targets": product["mention_targets"],
+                "secondary_targets": product.get("secondary_mention_targets", {}),
+            } for product in config["products"])
     for name, weights in article_weights.items():
         rules = [rule for rule in product_rules if rule.get("article_owner") == name]
         people.append(_person_result(name, "文章负责人", weights, rules, rows_by_key,
-                                     model_order))
-    for name in (() if october or november else VIDEO_OWNERS):
+                                     model_order, round_scores=not keyword_policy,
+                                     keyword_policy=keyword_policy))
+    for name in (() if october or dedicated_plan else VIDEO_OWNERS):
         rules = [rule for rule in PRODUCT_RULES if rule.get("video_owner") == name]
         people.append(_person_result(name, "豆包视频负责人", {"doubao": 100}, rules, rows_by_key,
                                      ("doubao",) if september else MODEL_ORDER))
@@ -320,6 +416,10 @@ def daily_employee_performance(
         "period_kind": "month" if summary_mode else "day",
         "cap": 200,
         "formula": (
+            "提及达成分＝大词达成分×55%＋二级词固定达成率100%×45%；大词单项达成率最高200%。"
+            if keyword_policy and "secondary_score" in keyword_policy else
+            "此面板提供大词明细。大词与二级词合成得分见绩效考核页。"
+            if keyword_policy else
             "单项=当月日均提及率÷目标提及率，最高200%；产品×模型当天无数据则该天不进入日均；"
             "整月无有效数据的考核项不计分，其余有效权重归一化"
             if summary_mode else

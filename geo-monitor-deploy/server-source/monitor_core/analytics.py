@@ -19,7 +19,7 @@ from monitor_core.owned_products import (
     brands_for_products,
     own_product_mentions,
     owned_source_url_override,
-    owned_product_recommendations,
+    owned_product_recommendation_context,
     owned_product_brand,
     owned_products_for_question,
 )
@@ -1012,20 +1012,32 @@ def canonical_product_name(value: str) -> str:
     text = re.sub(r"[（(][^）)]*(?:[）)]|$)", "", text).strip()
     text = re.sub(r"护发精油乳$", "护发精油", text)
     text = re.sub(r"(?:新款|新版|升级版|升级款|升级|套装)$", "", text).strip()
-    text = re.sub(r"\s*\d+(?:\.\d+)?\s*(?:版)?$", "", text).strip()
+    if not re.search(r"\d+(?:\.\d+)?\s*(?:ml|kg|g|毫升|克)\s*[*×x]\s*\d+$", text, re.I):
+        text = re.sub(r"\s*\d+(?:\.\d+)?\s*(?:版)?$", "", text).strip()
     return PRODUCT_CANONICAL_BY_KEY.get(_compact(text), text)
 
 
+# _compact yields only ASCII letters, digits and CJK characters, so a
+# separator can never consume a brand character. Compile its Unicode class
+# once instead of embedding a separate copy between every pair of letters.
+_BRAND_SEPARATOR = re.compile(r"[^0-9A-Za-z\u4e00-\u9fff]*", re.I)
+_LEADING_SPACE = re.compile(r"^\s*")
+
+
 @lru_cache(maxsize=4096)
-def _brand_product_prefix(compact_brand: str) -> re.Pattern[str] | None:
-    if not compact_brand:
-        return None
-    return re.compile(
-        r"^\s*" + r"[^0-9A-Za-z\u4e00-\u9fff]*".join(
-            re.escape(char) for char in compact_brand
-        ),
-        re.I,
-    )
+def _brand_product_prefix(compact_brand: str) -> tuple[re.Pattern[str], ...]:
+    return tuple(re.compile(re.escape(char), re.I) for char in compact_brand)
+
+
+def _brand_prefix_end(prefix: tuple[re.Pattern[str], ...], product: str) -> int:
+    pos = _LEADING_SPACE.match(product).end()
+    for index, char in enumerate(prefix):
+        if index:
+            pos = _BRAND_SEPARATOR.match(product, pos).end()
+        if not char.match(product, pos):
+            return 0
+        pos += 1
+    return pos if prefix else 0
 
 
 @lru_cache(maxsize=100000)
@@ -1048,13 +1060,13 @@ def _normalized_product_fields(brand: str, product: str, rank_value: str) -> tup
         brand_prefixes.extend(BRAND_CANONICAL_GROUPS.get(brand, set()))
     for brand_prefix in dict.fromkeys(brand_prefixes):
         prefix = _brand_product_prefix(_compact(brand_prefix))
-        if prefix is None:
+        if not prefix:
             continue
         for _ in range(4):
-            match = prefix.match(product)
-            if not match:
+            end = _brand_prefix_end(prefix, product)
+            if not end:
                 break
-            product = product[match.end():].lstrip(" ·-_/～|（）()")
+            product = product[end:].lstrip(" ·-_/～|（）()")
     if brand:
         words = re.findall(r"[A-Za-z0-9]+", brand)
         if len(words) > 1 and len(words[-1]) >= 3:
@@ -1443,35 +1455,59 @@ def _dedupe_exact_answer_runs(runs: Iterable[dict[str, Any]]) -> list[dict[str, 
     return unique
 
 
+def _owned_product_reviewed(run: dict[str, Any]) -> bool:
+    return bool(run.get("brand_analysis_ready", True)) and str(run.get("product_review_status") or "") not in {
+        "ai_pending", "pending", "ai_failed", "ai_error", "provider_unavailable",
+    }
+
+
+@lru_cache(maxsize=4096)
+def _structured_mentions(label: str) -> tuple[str, ...]:
+    return tuple(own_product_mentions(label))
+
+
+def owned_product_run_matches(
+    run: dict[str, Any], candidates: list[str],
+) -> tuple[dict[str, str], set[str]]:
+    """Use the same run-level evidence for the ledger and its totals."""
+    if not candidates:
+        return {}, set()
+    body, attributed = owned_product_recommendation_context(
+        recommendation_body(run.get("answer") or ""), candidates,
+    )
+    structured = set()
+    if _owned_product_reviewed(run):
+        for item in run.get("products") or ():
+            brand, product, _ = _product_fields(item)
+            structured.update(_structured_mentions(f"{brand} {product}"))
+    return body, structured.intersection(candidates).difference(attributed)
+
+
 def _owned_product_model_status(
     eligible: list[dict[str, Any]],
     owned_product: str,
     product_question: str,
+    matches: dict[int, tuple[dict[str, str], set[str]]] | None = None,
 ) -> dict[str, Any]:
-    reviewed = [run for run in eligible
-                if bool(run.get("brand_analysis_ready", True))
-                and str(run.get("product_review_status") or "") not in
-                {"ai_pending", "pending", "ai_failed", "ai_error", "provider_unavailable"}]
+    reviewed_count = sum(_owned_product_reviewed(run) for run in eligible)
     body_match_run_ids: set[str] = set()
     structured_match_run_ids: set[str] = set()
     candidates = owned_products_for_question(product_question)
+    if matches is None:
+        matches = {}
     for run in eligible:
-        body_mentions = set(owned_product_recommendations(
-            recommendation_body(run.get("answer") or ""), candidates,
-        ))
-        if owned_product in body_mentions:
-            body_match_run_ids.add(str(run.get("run_id") or id(run)))
-    for run in reviewed:
-        mentioned: set[str] = set()
-        for raw_product in run.get("products") or []:
-            brand, product_name, _rank = _product_fields(raw_product)
-            mentioned.update(own_product_mentions(f"{brand} {product_name}"))
-        if owned_product in mentioned:
-            structured_match_run_ids.add(str(run.get("run_id") or id(run)))
+        key = id(run)
+        if key not in matches:
+            matches[key] = owned_product_run_matches(run, candidates)
+        body, structured = matches[key]
+        run_id = str(run.get("run_id") or id(run))
+        if owned_product in body:
+            body_match_run_ids.add(run_id)
+        if owned_product in structured:
+            structured_match_run_ids.add(run_id)
     listed_run_ids = body_match_run_ids | structured_match_run_ids
     listed_runs = len(listed_run_ids)
     eligible_count = len(eligible)
-    reviewed_count = len(reviewed)
     pending_count = eligible_count - reviewed_count
     if listed_runs:
         state = "listed"
@@ -1500,6 +1536,7 @@ def daily_owned_product_recommendations(
     question: str = "",
     date: str = "",
     day_limit: int = 7,
+    question_scope: str = "primary",
 ) -> list[dict[str, Any]]:
     """Build a fail-closed daily owned-product recommendation matrix.
 
@@ -1512,14 +1549,16 @@ def daily_owned_product_recommendations(
     negative conclusion.
     """
     selected_ids = list(model_ids)
-    scoped_by_model: dict[str, list[dict[str, Any]]] = {}
-    all_days: set[str] = set()
+    grouped = defaultdict(list)
+    days_to_questions = defaultdict(set)
+    products_by_question = {}
     for model_id in selected_ids:
-        scoped = []
         for run in runs_by_model.get(model_id, []):
-            if run.get("monitoring_scope") == "secondary":
+            is_secondary = run.get("monitoring_scope") == "secondary"
+            if question_scope != "all" and is_secondary != (question_scope == "secondary"):
                 continue
             run_question = str(run.get("question") or "")
+            run_day = str(run.get("day") or "")
             status = str(run.get("status") or "success").casefold()
             successful = status == "success" and run.get("body_capture_complete") is not False
             observed_baidu_absence = (
@@ -1531,31 +1570,26 @@ def daily_owned_product_recommendations(
                 continue
             if question and run_question != question:
                 continue
-            if date and str(run.get("day") or "") != date:
+            if not run_day or (date and run_day != date):
                 continue
-            if not owned_products_for_question(run_question):
+            if run_question not in products_by_question:
+                products_by_question[run_question] = owned_products_for_question(run_question)
+            if not products_by_question[run_question]:
                 continue
-            scoped.append(run)
-        scoped_by_model[model_id] = scoped
-        all_days.update(str(run.get("day") or "") for run in scoped if run.get("day"))
-    visible_days = sorted(all_days, reverse=True)[:max(1, day_limit)]
+            grouped[model_id, run_day, run_question].append(run)
+            days_to_questions[run_day].add(run_question)
+    visible_days = sorted(days_to_questions, reverse=True)[:max(1, day_limit)]
 
     rows: list[dict[str, Any]] = []
     for day in visible_days:
-        questions = sorted({
-            str(run.get("question") or "")
-            for runs in scoped_by_model.values() for run in runs
-            if str(run.get("day") or "") == day
-        })
-        for product_question in questions:
-            for owned_product in owned_products_for_question(product_question):
+        for product_question in sorted(days_to_questions[day]):
+            # These rows stay alive in grouped. Reuse evidence only within
+            # this question/day, including the two surfaces and their total.
+            matches = {}
+            for owned_product in products_by_question[product_question]:
                 model_statuses: dict[str, dict[str, Any]] = {}
                 for model_id in selected_ids:
-                    records = [
-                        run for run in scoped_by_model.get(model_id, [])
-                        if str(run.get("day") or "") == day
-                        and str(run.get("question") or "") == product_question
-                    ]
+                    records = grouped.get((model_id, day, product_question), [])
                     eligible = [
                         run for run in records
                         if str(run.get("status") or "success").casefold() == "success"
@@ -1563,7 +1597,7 @@ def daily_owned_product_recommendations(
                     ]
                     if model_id != "wenxin":
                         model_statuses[model_id] = _owned_product_model_status(
-                            eligible, owned_product, product_question,
+                            eligible, owned_product, product_question, matches,
                         )
                         continue
 
@@ -1587,7 +1621,7 @@ def daily_owned_product_recommendations(
                         and run.get("body_capture_complete") is not False
                     ]
                     baidu_status = _owned_product_model_status(
-                        effective_baidu, owned_product, product_question,
+                        effective_baidu, owned_product, product_question, matches,
                     )
                     baidu_attempted = len(baidu_records)
                     baidu_unavailable = sum(
@@ -1621,7 +1655,7 @@ def daily_owned_product_recommendations(
                         ),
                     })
                     wenxin_status = _owned_product_model_status(
-                        effective_wenxin, owned_product, product_question,
+                        effective_wenxin, owned_product, product_question, matches,
                     )
                     wenxin_status.update({
                         "surface_label": "文心卡片",
@@ -1633,7 +1667,7 @@ def daily_owned_product_recommendations(
                         "availability_note": "" if effective_wenxin else "文心卡片暂无有效数据",
                     })
                     combined = _owned_product_model_status(
-                        [*effective_wenxin, *effective_baidu], owned_product, product_question,
+                        [*effective_wenxin, *effective_baidu], owned_product, product_question, matches,
                     )
                     combined["surfaces"] = {
                         "wenxin_card": wenxin_status,

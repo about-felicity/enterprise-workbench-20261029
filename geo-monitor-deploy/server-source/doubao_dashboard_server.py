@@ -3,14 +3,12 @@ import ctypes
 import gc
 import gzip
 import hashlib
-import html
 import http.client
 import importlib
 import json
 import math
 import os
 import re
-import socket
 import subprocess
 import sys
 import threading
@@ -2151,7 +2149,7 @@ def _employee_assessment_payload(params):
     from monitor_core.employee_assessment import build_assessment, load_config
     month = str((params.get("month") or ["2026-10"])[0])
     as_of = str((params.get("as_of") or [""])[0])
-    load_config(month)  # Validate before passing dates to the database.
+    config = load_config(month)  # Validate before passing dates to the database.
     today = datetime.now(ZoneInfo("Asia/Shanghai")).date()
     start = datetime.strptime(month + "-01", "%Y-%m-%d").date()
     following = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
@@ -2161,7 +2159,21 @@ def _employee_assessment_payload(params):
     from monitor_core.performance_geo_cache import load_rows
     rows = load_rows(start.isoformat(), min(today, following-timedelta(days=1)).isoformat(),
                      ENTERPRISE_MONITOR_QUESTIONS)
-    return build_assessment(rows, month=month, as_of=cutoff.isoformat(), today=today)
+    keyword_daily_rows = ()
+    primary_baidu_absences = ()
+    keyword_policy = config.get("mention_keyword_policy")
+    if keyword_policy and "secondary_score" not in keyword_policy:
+        from monitor_core.monthly_keywords import baidu_card_absences, load_assessment_rows, question_key
+        redistribute = keyword_policy.get("redistribute_missing_baidu", False)
+        keyword_daily_rows = load_assessment_rows(month, config["products"], as_of=cutoff, by_question=redistribute)
+        if redistribute:
+            questions = {question_key(product["question"]) for product in config["products"]}
+            primary_baidu_absences = [(question, sample["day"]) for question, sample in
+                                      baidu_card_absences(start, cutoff + timedelta(days=1), questions)]
+    return build_assessment(
+        rows, month=month, as_of=cutoff.isoformat(), today=today,
+        keyword_daily_rows=keyword_daily_rows, primary_baidu_absences=primary_baidu_absences,
+    )
 
 
 def _with_fresh_owned_product_board(result, summary_month=""):
@@ -8643,9 +8655,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
             try:
                 from monitor_core.performance_store import revision
                 params = parse_qs(urlparse(self.path).query)
+                month = (params.get("month") or ["2026-10"])[0]
+                cache_namespace = {
+                    "2026-11": "employee-assessment-v10:",
+                    "2026-12": "employee-assessment-v9:",
+                }.get(month, "employee-assessment-v5:")
                 self.send_cached_json(
-                    "employee-assessment-v4:" + str(revision()) + ":" + urlencode({
-                        "month": (params.get("month") or ["2026-10"])[0],
+                    cache_namespace + str(revision()) + ":" + urlencode({
+                        "month": month,
                         "as_of": (params.get("as_of") or [""])[0],
                     }),
                     lambda: _employee_assessment_payload(params),

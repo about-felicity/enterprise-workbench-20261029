@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from monthly_monitoring import target as question_target
 from capture_channels import log_channel
-from control_panel import DEEPSEEK_CHANNELS,MODELS,BUSY,Conflict,atomic,read,validate
+from control_panel import DEEPSEEK_CHANNELS,MODELS,BUSY,Conflict,atomic,read
 
 ZONE=ZoneInfo('Asia/Shanghai')
 DOUBAO_CHANNELS={'doubao1','doubao2','doubao3','doubao4'}
@@ -146,7 +146,7 @@ class DailyTasks:
             config=json.loads(job[0]);return {k:config[k] for k in ('questions','rounds','interval')}
         return {'questions':[],'rounds':0,'interval':MODELS[model]['minimum']}
 
-    def snapshot(self,db,model,day,counts,error=None):
+    def snapshot(self,db,model,day,counts,error=None,*,current=None):
         config=self.config(db,model,day);row=self.row(db,model,day)
         unavailable=daily_unavailable(db,model,day)
         questions=[{'question':q,'kind':'secondary' if q in config.get('secondary_questions',[]) else 'primary','target':question_target(config,q),'completed':counts.get(q,0),
@@ -154,7 +154,7 @@ class DailyTasks:
                     'remaining':max(0,question_target(config,q)-counts.get(q,0)-unavailable.get(q,0))} for q in config['questions']]
         remaining=sum(q['remaining'] for q in questions)
         missed=sum(q['unavailable'] for q in questions)
-        job=self.control.current(db,model);current=self.control.snapshot(job)
+        if current is None:current=self.control.snapshot(self.control.current(db,model))
         status=row['status'] if row else 'scheduled' if day>today() else 'not_started'
         if not error and questions and not remaining:status='complete_with_unavailable' if missed else 'complete'
         elif row and row['desired']=='paused':status='pausing' if day==today() and current['service_state'] in BUSY else 'paused'
@@ -170,11 +170,13 @@ class DailyTasks:
                 'updated_at':row['updated'] if row else None,'editable':day>=today(),
                 'managed':bool(row),'batch':row['batch'] if row else None}
 
-    def view(self,db,day):
+    def view(self,db,day,*,snapshots=None):
         valid_day(day)
         try:counts=self.counts(day);error=None
         except Exception:counts={};error='当天入库进度暂不可用，后台保留原计划，请稍后重试'
-        return {model:self.snapshot(db,model,day,counts.get(model,{}),error) for model in MODELS if model not in DEEPSEEK_CHANNELS}
+        return {model:self.snapshot(db,model,day,counts.get(model,{}),error,
+                                    current=snapshots.get(model) if snapshots else None)
+                for model in MODELS if model not in DEEPSEEK_CHANNELS}
 
     def request(self,db,model,day,config,revision,desired,*,apply=False):
         if valid_day(day)<today():raise ValueError('历史计划只供查看，请选择今天或未来日期')

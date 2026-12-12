@@ -17,7 +17,7 @@ import threading
 from unittest.mock import patch
 import requests
 
-from control_panel import Controller,Conflict,MODELS,atomic,read,validate
+from control_panel import Controller,Conflict,MODELS,System,atomic,read,validate
 
 
 class FakeSystem:
@@ -49,6 +49,28 @@ class ControlTests(unittest.TestCase):
     def key(self):return uuid.uuid4().hex
     def current(self,model):return next(m for m in self.control.all()['models'] if m['id']==model)
     def act(self,model,action,value=None,key=None):return self.control.action(model,action,value or {},key or self.key())
+
+    def test_panel_probes_once_per_read_and_refreshes_each_time(self):
+        self.control.daily_counts=lambda day:{}
+        services=[]
+        def probe(names):
+            names=list(names)
+            services.append(names)
+            return dict.fromkeys(names,'inactive')
+        self.system.query_states=probe
+        with patch.object(self.system,'state',side_effect=AssertionError('duplicate probe')):
+            for _ in range(2):
+                rows=self.control.all()['models']
+                self.assertEqual(len(services[-1]),len(rows))
+                self.assertTrue(all(row['current']['service_state']=='inactive' for row in rows))
+        self.assertEqual(len(services),2)
+
+    def test_partial_systemctl_result_falls_back_to_single_probes(self):
+        with patch('control_panel.subprocess.run') as run:
+            run.return_value.stdout='inactive\nactive\n'
+            self.assertEqual(System().query_states(['a','b','a']),{'a':'inactive','b':'active'})
+            run.return_value.stdout='active\n'
+            self.assertEqual(System().query_states(['a','b']),{})
 
     def test_memory_snapshot_has_only_display_metrics(self):
         c=self.current('doubao2')['current'];path=self.root/'batches'/c['batch']/'bridge_health.json'

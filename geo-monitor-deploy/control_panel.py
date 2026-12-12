@@ -92,6 +92,15 @@ class System:
         subprocess.run(['systemctl','enable' if enabled else 'disable','--now','geo-daily-dispatch.timer'],check=True,capture_output=True,timeout=15)
         if enabled:subprocess.run(['systemctl','restart','geo-daily-dispatch.timer'],check=True,capture_output=True,timeout=15)
 
+    def query_states(self, services):
+        names=list(dict.fromkeys(services))
+        if not names:return {}
+        result=subprocess.run(['systemctl','is-active',*names],capture_output=True,text=True,timeout=10)
+        states=result.stdout.splitlines()
+        # Inactive units give a nonzero exit code. Fall back to individual
+        # probes if systemctl could not return one line per named unit.
+        return dict(zip(names,states)) if len(states)==len(names) and all(states) else {}
+
     def state(self, service):
         return subprocess.run(['systemctl','is-active',service],capture_output=True,text=True,timeout=10).stdout.strip()
 
@@ -169,12 +178,12 @@ class Controller:
     def marker(self,job):
         return self.batch_root(job)/('maintenance_pause.json' if job_kind(job)=='native' else 'pause.json')
 
-    def snapshot(self,job):
+    def snapshot(self,job,*,service_state=None):
         health=read(job['health'])
         if job['model']=='baidu_ai':
             from baidu_body_delivery import merge_health
             health=merge_health(health,self.batch_root(job))
-        service=self.system.state(job['service'])
+        service=service_state if service_state is not None else self.system.state(job['service'])
         state=health.get('status','not_started')
         marker_path=self.marker(job)
         marker=read(marker_path) if job_kind(job)=='native' and marker_path.exists() else {}
@@ -221,12 +230,19 @@ class Controller:
         from daily_tasks import DailyTasks,today,valid_day
         day=valid_day(day or today())
         with self.lock,self.connect() as db:
-            daily=DailyTasks(self).view(db,day)
+            # Only the panel read shares a snapshot. Control operations and
+            # the scheduler continue to request a fresh service state.
+            jobs={model:self.current(db,model) for model in MODELS if model not in DEEPSEEK_CHANNELS}
+            bulk=getattr(self.system,'query_states',None)
+            states=bulk(job['service'] for job in jobs.values()) if bulk else {}
+            snapshots={model:self.snapshot(job,service_state=states.get(job['service']))
+                       for model,job in jobs.items()}
+            daily=DailyTasks(self).view(db,day,snapshots=snapshots)
             result=[]
             for model,meta in MODELS.items():
                 if model in DEEPSEEK_CHANNELS:continue
                 settings=dict(db.execute('select * from settings where model=?',(model,)).fetchone())
-                job=self.current(db,model)
+                job=jobs[model]
                 login=read_login(db,model)
                 blocked=read(job['health'])
                 if blocked.get('status')=='waiting_login' and blocked.get('time',0)>login.get('checked_at',0):
@@ -259,8 +275,8 @@ class Controller:
                                     'planned':len(c['questions'])*c['rounds'],'captured':h.get('captured',0),
                                     'processed':h.get('geo_processed',h.get('processed',0))})
                 events=[dict(row) for row in db.execute('select event,batch,created,message from events where model=? order by id desc limit 20',(model,))]
-                readiness=self._readiness(job,settings,login,manual)
-                current=self.snapshot(job)
+                current=snapshots[model]
+                readiness=self._readiness(job,settings,login,manual,snap=current)
                 if model in DEEPSEEK_CHANNELS and current['state']=='waiting_login':
                     if login.get('status')=='checking' or manual.get('status')=='verifying':
                         current['state']='checking_login'
@@ -420,9 +436,10 @@ class Controller:
         if snap['pending_delivery'] or snap['nontext_pending'] or snap['delivery_errors']:
             raise Conflict('请等待所有结果回传并核对回执后再开始或继续')
 
-    def _readiness(self,job,settings,login,manual):
+    def _readiness(self,job,settings,login,manual,*,snap=None):
         """Return the same known-result and login gates used by start/resume."""
-        model=job['model']; snap=self.snapshot(job); checks=[]
+        if snap is None:snap=self.snapshot(job)
+        model=job['model']; checks=[]
         def add(name,ok,message):checks.append({'name':name,'ok':bool(ok),'message':message})
         try:validate(model,json.loads(settings['value']));valid=True
         except ValueError:valid=False

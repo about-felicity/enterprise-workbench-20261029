@@ -1,0 +1,14 @@
+[Unit]
+Description=Warm the current month GEO assessment via the dashboard read endpoint
+After=network.target docker.service
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+Environment=TZ=Asia/Shanghai
+TimeoutStartSec=42
+ExecStart=:/bin/sh -ec 'exec /usr/bin/curl --noproxy "*" --silent --show-error --fail --max-time 38 --output /dev/null "http://127.0.0.1:8765/api/performance?month=$(/usr/bin/date +%%Y-%%m)"'
